@@ -1,0 +1,135 @@
+name: Sitara Skies firmware bundle
+
+# Builds the Skybrush cf21bl-lh STM32 firmware from this fork and packages it
+# together with the matching official Bitcraze nRF51 firmware/bootloader,
+# Lighthouse deck firmware and color-LED deck firmware into a single
+# cfclient-compatible upgrade .zip.
+#
+# Deliberately never triggers on pull_request: this repo is a fork used only
+# for our own internal testing, so only pushes we make ourselves (or a manual
+# run) can trigger a build. Runs entirely on GitHub-hosted runners; nothing
+# touches our own build machine.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cm-develop
+      - "fix/**"
+      - "ci/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Build cf21bl-lh STM32 firmware
+        run: |
+          docker run --rm -v "${PWD}:/module" bitcraze/builder \
+            bash -c "cd app && VARIANTS=cf21bl-lh ./compile"
+
+      - name: Fetch matching official Bitcraze cf21bl companion binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p official
+          gh release download --repo bitcraze/crazyflie-release \
+            --pattern 'firmware-cf21bl-*.zip' --dir official --clobber
+          unzip -o official/firmware-cf21bl-*.zip -d official
+
+      - name: Assemble upgrade bundle
+        env:
+          SHA_SHORT: ${{ github.sha }}
+        run: |
+          set -eu
+          mkdir -p bundle
+          cp app/cf21bl-skybrush-cf21bl-lh.bin bundle/
+          cp official/cf21bl_nrf-*.bin bundle/
+          cp official/sd130_bootloader-*.bin bundle/
+          cp official/lighthouse.bin bundle/
+          cp official/color-led.bin bundle/
+
+          NRF_BIN=$(basename bundle/cf21bl_nrf-*.bin)
+          BOOT_BIN=$(basename bundle/sd130_bootloader-*.bin)
+          NRF_RELEASE=$(echo "$NRF_BIN" | sed -E 's/cf21bl_nrf-(.*)\.bin/\1/')
+          BOOT_RELEASE=$(echo "$BOOT_BIN" | sed -E 's/sd130_bootloader-(.*)\.bin/\1/')
+          SHA_SHORT=${SHA_SHORT:0:7}
+
+          NRF_BIN="$NRF_BIN" BOOT_BIN="$BOOT_BIN" \
+          NRF_RELEASE="$NRF_RELEASE" BOOT_RELEASE="$BOOT_RELEASE" \
+          SHA_SHORT="$SHA_SHORT" \
+          python3 <<'PYEOF'
+          import json, os
+
+          nrf_bin = os.environ["NRF_BIN"]
+          boot_bin = os.environ["BOOT_BIN"]
+          nrf_release = os.environ["NRF_RELEASE"]
+          boot_release = os.environ["BOOT_RELEASE"]
+          sha_short = os.environ["SHA_SHORT"]
+          stm32_release = f"sitara-skies-cm-develop-{sha_short}"
+
+          manifest = {
+              "version": 2,
+              "subversion": 1,
+              "fw_platform": "cf21bl",
+              "release": stm32_release,
+              "files": {
+                  "cf21bl-skybrush-cf21bl-lh.bin": {
+                      "platform": "cf2",
+                      "target": "stm32",
+                      "type": "fw",
+                      "release": stm32_release,
+                      "repository": "crazyflie-firmware",
+                  },
+                  nrf_bin: {
+                      "platform": "cf2",
+                      "target": "nrf51",
+                      "type": "fw",
+                      "release": nrf_release,
+                      "repository": "crazyflie2-nrf-firmware",
+                      "requires": ["sd-s130"],
+                  },
+                  boot_bin: {
+                      "platform": "cf2",
+                      "target": "nrf51",
+                      "type": "bootloader+softdevice",
+                      "release": boot_release,
+                      "repository": "crazyflie2-nrf-bootloader",
+                      "provides": ["sd-s130"],
+                  },
+                  "lighthouse.bin": {
+                      "platform": "deck",
+                      "target": "bcLighthouse4",
+                      "type": "fw",
+                      "release": "V7",
+                      "repository": "lighthouse-fpga",
+                  },
+                  "color-led.bin": {
+                      "platform": "deck",
+                      "target": ["bcColorLedBot:col", "bcColorLedTop:col"],
+                      "type": "fw",
+                      "release": "0.1.2",
+                      "repository": "color-led-deck-firmware",
+                  },
+              },
+          }
+
+          with open("bundle/manifest.json", "w") as f:
+              json.dump(manifest, f, indent=2)
+          PYEOF
+
+          cd bundle && zip -r "../sitara-skies-cf21bl-cm-develop-${SHA_SHORT}.zip" .
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sitara-skies-cf21bl-cm-develop-${{ github.sha }}
+          path: sitara-skies-cf21bl-cm-develop-*.zip
+          retention-days: 30
