@@ -57,7 +57,11 @@ jobs:
         run: |
           set -eu
           mkdir -p bundle
-          cp "app/cf21bl-skybrush-${VARIANT}.bin" bundle/
+          # app/compile names the binary skybrush-<variant>.bin (since Skybrush's 143e7220;
+          # before that cf21bl-skybrush-<variant>.bin). Keep the old name inside the bundle.
+          src="app/skybrush-${VARIANT}.bin"
+          [ -f "$src" ] || src="app/cf21bl-skybrush-${VARIANT}.bin"
+          cp "$src" "bundle/cf21bl-skybrush-${VARIANT}.bin"
           cp official/cf21bl_nrf-*.bin bundle/
           cp official/sd130_bootloader-*.bin bundle/
           cp official/color-led.bin bundle/
