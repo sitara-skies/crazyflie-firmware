@@ -36,6 +36,7 @@
 #include "custom_params.h"
 #include "drone_show.h"
 #include "fence.h"
+#include "flight_recorder.h"
 #include "gcs_light_effects.h"
 #include "light_program.h"
 #include "preflight.h"
@@ -62,6 +63,9 @@ void appInit()
   // The fence module also has to be initialized here for the same reasons
   fenceInit();
 
+  // The flight recorder registers a memory handler too
+  flightRecorderInit();
+
   STATIC_MEM_TASK_CREATE(appTask, appTask, "app", NULL, CONFIG_APP_PRIORITY);
 
   isInit = true;
@@ -73,6 +77,7 @@ static bool appTest()
 
   pass &= armingTest();
   pass &= fenceTest();
+  pass &= flightRecorderTest();
   pass &= preflightTest();
   pass &= gcsLightEffectsTest();
   pass &= lightProgramPlayerTest();
@@ -100,9 +105,8 @@ static void appTask(void *param)
     DEBUG_PRINT("Failure during drone show app startup.\n");
   }
 
-  while(1) {
-    vTaskDelay(portMAX_DELAY);
-  }
+  // The app task has nothing else to do, so it runs the flight recorder
+  flightRecorderRun();
 }
 
 void appMain() {
