@@ -72,6 +72,12 @@ const uint8_t* droneShowGetLastColor(void);
 show_state_t droneShowGetState(void);
 
 /**
+ * [Sitara] Returns the show clock: milliseconds since the start time of the
+ * show, negative before it. Returns INT32_MIN if no start time is set.
+ */
+int32_t droneShowGetMillisecondsSinceStart(void);
+
+/**
  * Retufns whether the drone show execution module is enabled.
  */
 bool droneShowIsEnabled(void);

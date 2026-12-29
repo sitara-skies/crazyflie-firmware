@@ -475,6 +475,21 @@ static int64_t getMicrosecondsSinceStart() {
   return startTime > 0 ? (int64_t) (usecTimestamp() - startTime) : INT64_MIN;
 }
 
+int32_t droneShowGetMillisecondsSinceStart() {
+  int64_t usec = getMicrosecondsSinceStart();
+  if (usec == INT64_MIN) {
+    return INT32_MIN;
+  }
+  usec /= 1000;
+  if (usec > INT32_MAX) {
+    return INT32_MAX;
+  }
+  if (usec <= INT32_MIN) {
+    return INT32_MIN + 1;
+  }
+  return (int32_t) usec;
+}
+
 /**
  * Returns the number of seconds elapsed since the last state switch, in
  * seconds. The return value is guaranteed to be non-negative.
