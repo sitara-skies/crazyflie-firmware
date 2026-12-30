@@ -385,6 +385,18 @@ static void storeFrame(const uint8_t* bytes) {
  * as dropped and skipped.
  */
 static void feedStream() {
+  static bool wasStreaming = false;
+
+  if (isStreaming && !wasStreaming && header.status != FLIGHT_RECORDER_RECORDING) {
+    /*
+     * Switched on between recordings: the last recording is not sent. Its
+     * frame numbers would be taken for the next recording's, since frames
+     * carry no session; the ground reads it from the ring instead.
+     */
+    streamCursor = header.framesWritten;
+  }
+  wasStreaming = isStreaming;
+
   if (!isStreaming || header.status == FLIGHT_RECORDER_EMPTY || !crtpIsConnected()) {
     return;
   }

@@ -29,6 +29,10 @@
  * frames wait in the radio queue at a time, so replies to the ground are never
  * stuck behind the stream. Frames the radio has not taken yet stay in the ring;
  * if the ring wraps before they are sent, they are counted in framesDropped.
+ * Switched on during a recording, the stream starts from the oldest frame the
+ * ring holds; switched on between recordings, it sends nothing until the next
+ * one starts. Frames carry no session number, so the ground tells recordings
+ * apart by watching flightrec.session.
  *
  * The ground fills frames lost in the air, and downloads after landing, by
  * reading the ring through the memory subsystem (type MEM_TYPE_FLIGHT_RECORDER).
