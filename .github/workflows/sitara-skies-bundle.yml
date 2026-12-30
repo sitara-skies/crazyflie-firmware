@@ -30,6 +30,26 @@ permissions:
   contents: read
 
 jobs:
+  flight-recorder-codec:
+    # Builds the recorder's frame codec for the runner (it has no firmware
+    # dependencies) and checks a synthetic flight against the reference
+    # decoder in tools/sitara/flightrec.py: every sample, at 10 Hz and 100 Hz
+    # key spacing, and with frames lost in transit.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+      - name: Build and check the codec
+        run: |
+          set -eu
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I app/interface \
+            app/src/flight_recorder_codec.c test/flight_recorder/codec_test.c -o codec_test -lm
+          for key in 10 100 1; do
+            echo "== key frame at least every $key samples"
+            ./codec_test "$key" 3000 > "codec_$key.txt"
+            python3 test/flight_recorder/check_codec.py "codec_$key.txt"
+          done
+
   build-bundle:
     runs-on: ubuntu-latest
     strategy:
