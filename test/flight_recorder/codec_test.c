@@ -62,7 +62,9 @@ int main(int argc, char** argv) {
     double jolt = (i == 1200) ? 2000.0 : 0.0;
     s.roll = clamp16(800.0 * sin(2.0 * t) + (rand() % 41 - 20) + jolt);
     s.pitch = clamp16(-600.0 * cos(1.7 * t) + (rand() % 41 - 20));
-    s.yaw = clamp16(fmod(t * 3.0, 3600.0));  /* 0.3 deg/s drift: key frames every ~3.3 s */
+    /* Slow turn, with a 90 deg/s spin from 20 to 24 s, wrapping at 180 degrees */
+    double yawDeg = 0.3 * t + (t > 20.0 ? 90.0 * (fmin(t, 24.0) - 20.0) : 0.0) + 100.0;
+    s.yaw = clamp16(10.0 * (fmod(yawDeg + 180.0, 360.0) - 180.0));
     for (int m = 0; m < 4; m++) {
       s.motor[m] = (uint8_t) (150 + 40 * sin(t + m) + (rand() % 5));
     }

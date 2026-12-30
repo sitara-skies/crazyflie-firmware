@@ -18,6 +18,7 @@ import flightrec  # noqa: E402
 
 BATTERY_TOLERANCE_MV = 5
 ANGLE_TOLERANCE_CDEG = 10  # half a 0.2-degree delta unit
+YAW_TOLERANCE_DDEG = 1
 
 
 def load(path):
@@ -45,20 +46,14 @@ def compare(sample, t, last_key):
         errs.append(f"setpoint {sample.setpoint_mm} != {(sx, sy, sz)}")
     if abs(sample.roll_cdeg - roll) > ANGLE_TOLERANCE_CDEG or abs(sample.pitch_cdeg - pitch) > ANGLE_TOLERANCE_CDEG:
         errs.append(f"attitude {(sample.roll_cdeg, sample.pitch_cdeg)} vs {(roll, pitch)}")
-    mean = round((m1 + m2 + m3 + m4) / 4 + 1e-9)
-    if sample.key:
-        if sample.motors != (m1, m2, m3, m4):
-            errs.append(f"motors {sample.motors} != {(m1, m2, m3, m4)}")
-        if sample.yaw_ddeg != yaw or sample.show_state != state or sample.supervisor != sup:
-            errs.append("key fields differ")
-        if abs(sample.vbat_mv - vbat) > BATTERY_TOLERANCE_MV:
-            errs.append(f"battery {sample.vbat_mv} vs {vbat}")
-    else:
-        if abs(sample.motor_mean - mean) > 1:
-            errs.append(f"motor mean {sample.motor_mean} vs {mean}")
-        # carried over from the last key frame: yaw within the 1-degree key threshold, state and flags equal
-        if abs(sample.yaw_ddeg - yaw) > 10 or sample.show_state != state or sample.supervisor != sup:
-            errs.append(f"carried fields {(sample.yaw_ddeg, sample.show_state, sample.supervisor)} vs {(yaw, state, sup)}")
+    if sample.motors != (m1, m2, m3, m4):
+        errs.append(f"motors {sample.motors} != {(m1, m2, m3, m4)}")
+    if abs(sample.yaw_ddeg - yaw) > YAW_TOLERANCE_DDEG:
+        errs.append(f"yaw {sample.yaw_ddeg} vs {yaw}")
+    if sample.show_state != state or sample.supervisor != sup:
+        errs.append(f"state {(sample.show_state, sample.supervisor)} vs {(state, sup)}")
+    if sample.key and abs(sample.vbat_mv - vbat) > BATTERY_TOLERANCE_MV:
+        errs.append(f"battery {sample.vbat_mv} vs {vbat}")
     return errs
 
 

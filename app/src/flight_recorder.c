@@ -45,8 +45,18 @@
 
 #define MIN_PERIOD_MS 10
 #define MAX_PERIOD_MS 1000
-#define DEFAULT_PERIOD_MS 100
 #define DEFAULT_KEY_MS 1000
+
+/**
+ * Sampling period when flightrec.period is 0 (auto). Streamed, the ground
+ * keeps everything, so sample fast. Not streamed, the ring is all there is:
+ * 500 ms with a key frame every 10 samples fits about 1,350 samples, 11 min.
+ */
+#define AUTO_PERIOD_STREAMING_MS 100
+#define AUTO_PERIOD_RING_ONLY_MS 500
+
+/** Never a key frame less than this many samples apart; closer ones pack badly. */
+#define MIN_KEY_EVERY 10
 
 /** The recording stops once the drone has been on the ground this long. */
 #define STOP_AFTER_GROUND_MS 2000
@@ -102,8 +112,8 @@ static uint8_t isStreaming = 0;
 /** 1 = record now, even on the ground (bench tests); back to 0 ends the recording. */
 static uint8_t isForced = 0;
 
-/** Sampling period and key frame interval for the next recording, ms. */
-static uint16_t periodParamMs = DEFAULT_PERIOD_MS;
+/** Sampling period (0 = auto) and key frame interval for the next recording, ms. */
+static uint16_t periodParamMs = 0;
 static uint16_t keyParamMs = DEFAULT_KEY_MS;
 
 static flight_recorder_header_t header;
@@ -161,7 +171,7 @@ void flightRecorderInit() {
   header.version = FLIGHT_RECORDER_VERSION;
   header.frameSize = FR_FRAME_SIZE;
   header.capacity = (uint16_t) CAPACITY;
-  header.periodMs = DEFAULT_PERIOD_MS;
+  header.periodMs = AUTO_PERIOD_STREAMING_MS;
   header.status = FLIGHT_RECORDER_EMPTY;
   header.showMsAtStart = INT32_MIN;
 
@@ -285,8 +295,12 @@ static void step(uint32_t nowMs) {
 
 static void startRecording(uint32_t nowMs, bool forced) {
   int32_t showMs = droneShowGetMillisecondsSinceStart();
-  uint16_t periodMs = clampPeriod(periodParamMs);
+  uint16_t periodMs = clampPeriod(periodParamMs != 0 ? periodParamMs
+    : (isStreaming ? AUTO_PERIOD_STREAMING_MS : AUTO_PERIOD_RING_ONLY_MS));
   uint16_t keyEvery = (uint16_t) (keyParamMs / periodMs);
+  if (keyEvery < MIN_KEY_EVERY) {
+    keyEvery = MIN_KEY_EVERY;
+  }
 
   if (streamCursor < header.framesWritten) {
     DEBUG_PRINT("New recording: %d frames of the last one were never streamed.\n",
@@ -296,7 +310,7 @@ static void startRecording(uint32_t nowMs, bool forced) {
   header.framesWritten = 0;
   header.framesDropped = 0;
   header.periodMs = periodMs;
-  header.keyEvery = keyEvery > 0 ? keyEvery : 1;
+  header.keyEvery = keyEvery;
   header.flags = (showMs == INT32_MIN) ? FLIGHT_RECORDER_FLAG_NO_SHOW_CLOCK : 0;
   if (forced) {
     header.flags |= FLIGHT_RECORDER_FLAG_FORCED;
@@ -447,11 +461,11 @@ PARAM_ADD(PARAM_UINT8, stream, &isStreaming)
  */
 PARAM_ADD(PARAM_UINT8, force, &isForced)
 /**
- * @brief Time between samples of the next recording, ms (10-1000, a multiple of 10)
+ * @brief Time between samples of the next recording, ms (10-1000, a multiple of 10); 0 = auto, 100 ms streamed, 500 ms not
  */
 PARAM_ADD(PARAM_UINT16, period, &periodParamMs)
 /**
- * @brief A full key frame at least this often, ms
+ * @brief A full key frame at least this often, ms (and at least every 10 samples)
  */
 PARAM_ADD(PARAM_UINT16, keyms, &keyParamMs)
 PARAM_GROUP_STOP(flightrec)

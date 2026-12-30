@@ -26,7 +26,7 @@
  * Every frame, little-endian:
  *
  *   byte 0     bits 7-6  frame type: 0 = key frame, 1 = delta frame
- *              bits 5-4  number of samples in the frame, minus one (0-2)
+ *              bits 5-4  number of samples in the frame, minus one (0-1)
  *              bits 3-0  index of the frame's first sample, modulo 16
  *   bytes 1-2  frame sequence number, modulo 65536 (stamped by the recorder;
  *              the codec leaves it zero)
@@ -44,24 +44,24 @@
  *   uint8   show state (show_state_t)
  *   uint8   supervisor info, low byte
  *
- * Delta frame payload: one to three samples of 9 bytes, each relative to the
+ * Delta frame payload: one or two samples of 13 bytes, each relative to the
  * sample before it as the decoder reconstructs it, so rounding never builds
  * up:
  *
  *   int8    position change x, y, z, mm
  *   int8    setpoint change x, y, z, mm
- *   int8    roll, pitch change, units of 0.2 degrees
- *   uint8   mean of the four motor outputs (PWM / 256)
+ *   int8    roll, pitch, yaw change, units of 0.2 degrees
+ *   uint8   motor m1..m4 (PWM / 256), absolute
  *
- * In delta samples yaw, battery, show state and supervisor carry over from the
- * last key frame, and the four motors are replaced by their mean. Reconstructed
- * roll and pitch are within 0.1 degrees of the true value; positions and
- * setpoints are exact to the millimetre.
+ * In delta samples battery, show state and supervisor carry over from the last
+ * key frame. Reconstructed angles are within 0.1 degrees of the true value;
+ * positions, setpoints and motors are exact.
  *
  * A key frame is sent at least every keyEvery samples, and also whenever a
- * change does not fit a delta, the show state or supervisor flags change, or
- * yaw moves by more than 1 degree. A delta frame that is not full yet is sent
- * before the key frame, so frames always hold consecutive samples.
+ * change does not fit a delta (over 127 mm or 25.4 degrees in one sample, or
+ * yaw wrapping at 180 degrees) or the show state or supervisor flags change. A
+ * delta frame that is not full yet is sent before the key frame, so frames
+ * always hold consecutive samples.
  */
 
 #ifndef __SITARA_FLIGHT_RECORDER_CODEC_H__
@@ -73,10 +73,10 @@
 #define FR_FRAME_SIZE 30
 #define FR_FRAME_KEY 0
 #define FR_FRAME_DELTA 1
-#define FR_DELTA_SAMPLE_SIZE 9
-#define FR_DELTA_MAX_SAMPLES 3
+#define FR_DELTA_SAMPLE_SIZE 13
+#define FR_DELTA_MAX_SAMPLES 2
 #define FR_ANGLE_DELTA_UNIT_CDEG 20
-#define FR_YAW_KEY_THRESHOLD_DDEG 10
+#define FR_YAW_DELTA_UNIT_DDEG 2
 
 /** One sample as the recorder measures it, before packing. */
 typedef struct {
@@ -97,8 +97,8 @@ typedef struct {
   int16_t setpoint[3];
   int16_t roll;
   int16_t pitch;
+  int16_t yaw;
   /* Values of the last key frame, which delta samples carry over */
-  int16_t keyYaw;
   uint8_t keyShowState;
   uint8_t keySupervisor;
 

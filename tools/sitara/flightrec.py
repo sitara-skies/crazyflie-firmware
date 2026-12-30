@@ -19,11 +19,12 @@ from dataclasses import dataclass, field
 FRAME_SIZE = 30
 FRAME_KEY = 0
 FRAME_DELTA = 1
-DELTA_SAMPLE = struct.Struct("<3b3b2bB")  # 9 bytes
+DELTA_SAMPLE = struct.Struct("<3b3b3b4B")  # 13 bytes
 KEY_PAYLOAD = struct.Struct("<H3h3h3h4BBBB")  # 27 bytes
 HEADER = struct.Struct("<4sBBHIIiIHHHBB")  # 32 bytes
 ANGLE_DELTA_UNIT_CDEG = 20
-assert DELTA_SAMPLE.size == 9 and KEY_PAYLOAD.size == 27 and HEADER.size == 32
+YAW_DELTA_UNIT_DDEG = 2
+assert DELTA_SAMPLE.size == 13 and KEY_PAYLOAD.size == 27 and HEADER.size == 32
 
 STATUS = {0: "empty", 1: "recording", 2: "complete"}
 FLAG_WRAPPED, FLAG_NO_SHOW_CLOCK, FLAG_FORCED = 0x01, 0x02, 0x04
@@ -67,15 +68,15 @@ class Sample:
     roll_cdeg: int
     pitch_cdeg: int
     yaw_ddeg: int
-    motors: tuple[int, ...]  # four motors in key samples, their mean (one value) in delta samples
+    motors: tuple[int, int, int, int]
     vbat_mv: int
     show_state: int
     supervisor: int
     key: bool
 
     @property
-    def motor_mean(self) -> int:
-        return round(sum(self.motors) / len(self.motors)) if len(self.motors) > 1 else self.motors[0]
+    def motor_max(self) -> int:
+        return max(self.motors)
 
 
 @dataclass
@@ -118,8 +119,8 @@ def decode_frames(frames: dict[int, bytes], header: Header | None = None) -> tup
     expected = numbers[0]
     last_index: int | None = None
     have_chain = False
-    recon = None  # [pos(3), sp(3), roll, pitch]
-    key_fields = None  # (yaw, vbat, state, supervisor)
+    recon = None  # [pos(3), sp(3), roll, pitch, yaw]
+    key_fields = None  # (vbat, state, supervisor)
 
     for n in numbers:
         if n != expected:
@@ -135,8 +136,8 @@ def decode_frames(frames: dict[int, bytes], header: Header | None = None) -> tup
                 KEY_PAYLOAD.unpack(f[3:30])
             index = idx16 if last_index is None else _unwrap16(idx16, last_index + 1)
             vbat = 2500 + vb * 10 if vb else 0
-            recon = [px, py, pz, sx, sy, sz, roll, pitch]
-            key_fields = (yaw, vbat, state, sup)
+            recon = [px, py, pz, sx, sy, sz, roll, pitch, yaw]
+            key_fields = (vbat, state, sup)
             have_chain = True
             s = Sample(index, (px, py, pz), (sx, sy, sz), roll, pitch, yaw, (m1, m2, m3, m4), vbat, state, sup, True)
             if last_index is not None and index > last_index + 1:
@@ -162,14 +163,15 @@ def decode_frames(frames: dict[int, bytes], header: Header | None = None) -> tup
             last_index = first + count - 1
             continue
         for k in range(count):
-            dx, dy, dz, ex, ey, ez, dr, dp, mm = DELTA_SAMPLE.unpack_from(f, 3 + 9 * k)
+            dx, dy, dz, ex, ey, ez, dr, dp, dw, m1, m2, m3, m4 = DELTA_SAMPLE.unpack_from(f, 3 + DELTA_SAMPLE.size * k)
             for i, d in enumerate((dx, dy, dz, ex, ey, ez)):
                 recon[i] += d
             recon[6] += dr * ANGLE_DELTA_UNIT_CDEG
             recon[7] += dp * ANGLE_DELTA_UNIT_CDEG
-            yaw, vbat, state, sup = key_fields
+            recon[8] += dw * YAW_DELTA_UNIT_DDEG
+            vbat, state, sup = key_fields
             samples.append(Sample(first + k, tuple(recon[0:3]), tuple(recon[3:6]), recon[6], recon[7],
-                                  yaw, (mm,), vbat, state, sup, False))
+                                  recon[8], (m1, m2, m3, m4), vbat, state, sup, False))
         last_index = first + count - 1
 
     return samples, report

@@ -43,10 +43,6 @@ static uint8_t batteryByte(uint16_t vbatMv) {
   return v > 255 ? 255 : (uint8_t) v;
 }
 
-static uint8_t motorMean(const fr_sample_t* s) {
-  return (uint8_t) (((unsigned) s->motor[0] + s->motor[1] + s->motor[2] + s->motor[3] + 2u) / 4u);
-}
-
 static bool fitsInt8(int32_t v) {
   return v >= -128 && v <= 127;
 }
@@ -94,7 +90,7 @@ static void writeKey(fr_codec_t* codec, const fr_sample_t* s, uint8_t* f) {
   }
   codec->roll = s->roll;
   codec->pitch = s->pitch;
-  codec->keyYaw = s->yaw;
+  codec->yaw = s->yaw;
   codec->keyShowState = s->showState;
   codec->keySupervisor = s->supervisor;
   codec->lastKeyIndex = codec->nextIndex;
@@ -110,11 +106,6 @@ int frCodecAdd(fr_codec_t* codec, const fr_sample_t* s, uint8_t out[2][FR_FRAME_
     || s->showState != codec->keyShowState
     || s->supervisor != codec->keySupervisor;
 
-  int32_t dyaw = (int32_t) s->yaw - codec->keyYaw;
-  if (dyaw > FR_YAW_KEY_THRESHOLD_DDEG || dyaw < -FR_YAW_KEY_THRESHOLD_DDEG) {
-    needKey = true;
-  }
-
   for (int i = 0; i < 3 && !needKey; i++) {
     dpos[i] = (int32_t) s->pos[i] - codec->pos[i];
     dsp[i] = (int32_t) s->setpoint[i] - codec->setpoint[i];
@@ -123,11 +114,12 @@ int frCodecAdd(fr_codec_t* codec, const fr_sample_t* s, uint8_t out[2][FR_FRAME_
     }
   }
 
-  int32_t droll = 0, dpitch = 0;
+  int32_t droll = 0, dpitch = 0, dyaw = 0;
   if (!needKey) {
     droll = roundDiv((int32_t) s->roll - codec->roll, FR_ANGLE_DELTA_UNIT_CDEG);
     dpitch = roundDiv((int32_t) s->pitch - codec->pitch, FR_ANGLE_DELTA_UNIT_CDEG);
-    if (!fitsInt8(droll) || !fitsInt8(dpitch)) {
+    dyaw = roundDiv((int32_t) s->yaw - codec->yaw, FR_YAW_DELTA_UNIT_DDEG);
+    if (!fitsInt8(droll) || !fitsInt8(dpitch) || !fitsInt8(dyaw)) {
       needKey = true;
     }
   }
@@ -145,7 +137,8 @@ int frCodecAdd(fr_codec_t* codec, const fr_sample_t* s, uint8_t out[2][FR_FRAME_
   for (int i = 0; i < 3; i++) { *p++ = (uint8_t) (int8_t) dsp[i]; }
   *p++ = (uint8_t) (int8_t) droll;
   *p++ = (uint8_t) (int8_t) dpitch;
-  *p++ = motorMean(s);
+  *p++ = (uint8_t) (int8_t) dyaw;
+  for (int i = 0; i < 4; i++) { *p++ = s->motor[i]; }
 
   for (int i = 0; i < 3; i++) {
     codec->pos[i] = (int16_t) (codec->pos[i] + dpos[i]);
@@ -153,6 +146,7 @@ int frCodecAdd(fr_codec_t* codec, const fr_sample_t* s, uint8_t out[2][FR_FRAME_
   }
   codec->roll = (int16_t) (codec->roll + droll * FR_ANGLE_DELTA_UNIT_CDEG);
   codec->pitch = (int16_t) (codec->pitch + dpitch * FR_ANGLE_DELTA_UNIT_CDEG);
+  codec->yaw = (int16_t) (codec->yaw + dyaw * FR_YAW_DELTA_UNIT_DDEG);
   codec->pendingCount++;
   codec->nextIndex++;
 

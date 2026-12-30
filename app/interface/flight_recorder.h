@@ -18,8 +18,9 @@
  */
 
 /**
- * The recorder samples the drone's state every flightrec.period ms (10-1000,
- * default 100) from takeoff until shortly after landing, packs the samples into
+ * The recorder samples the drone's state every flightrec.period ms (10-1000;
+ * 0, the default, picks 100 ms when streaming and 500 ms when not) from
+ * takeoff until shortly after landing, packs the samples into
  * 30-byte frames (flight_recorder_codec.h) and keeps the frames in a ring
  * buffer in RAM.
  *
@@ -34,12 +35,12 @@
  * The recording lives in RAM only: it survives landing but not a reboot or a
  * power-off. The next takeoff starts a new recording and replaces it.
  *
- * The ring holds 819 frames. A frame carries 2.85 samples on average with a
- * key frame every 100 samples and 2.44 with one every 10 (codec test), so the
- * ring holds about 23 s at 10 ms and 3.3 min at the default 100 ms. Unlike
- * version 1 it never thins out old samples: a recording that is not streamed
- * keeps only its last 2,000-2,300 samples. For a long show without streaming,
- * set flightrec.period = 300 and flightrec.keyms = 3000, which covers 10 min.
+ * The ring holds 819 frames. A frame carries 1.93 samples on average with a
+ * key frame every 100 samples and 1.65 with one every 10 (codec test), so the
+ * ring holds about 16 s at 10 ms, 2.2 min at 100 ms and 11 min at 500 ms.
+ * Unlike version 1 it never thins out old samples: a recording that is not
+ * streamed keeps only its last 1,350-1,600 samples, which is why the automatic
+ * period is 500 ms when the stream is off.
  *
  * Layout of the memory, little-endian:
  *   offset 0:  flight_recorder_header_t (32 bytes)
